@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuenana test studio</title>
+<div id="root"></div>
+<script type="module">
+  // A deterministic camera and microphone for manual browser smoke tests.
+  // Leave MediaRecorder, the video players and the download link native.
+  const sandbox = new Map();
+  Object.defineProperty(window, 'localStorage', {value: {
+    getItem: key => sandbox.get(key), setItem: (key, value) => sandbox.set(key, value)
+  }});
+  const scenario = location.search.slice(1);
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d');
+  ctx.font = '32px sans-serif';
+  let frame = 0;
+  setInterval(() => {
+    ctx.fillStyle = '#29406b';
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = 'white';
+    ctx.fillText('Test frame ' + ++frame, 190, 245);
+  }, 50);
+  let stream;
+  navigator.mediaDevices.getUserMedia = async () => {
+    if (scenario === 'denied') throw new DOMException('Denied', 'NotAllowedError');
+    const audio = new AudioContext();
+    const tone = audio.createOscillator();
+    const out = audio.createMediaStreamDestination();
+    const gain = audio.createGain();
+    gain.gain.value = .01;
+    tone.connect(gain).connect(out);
+    tone.start();
+    stream = canvas.captureStream(20);
+    stream.addTrack(out.stream.getAudioTracks()[0]);
+    if (scenario === 'slow') await new Promise(resolve => setTimeout(resolve,3000));
+    return stream;
+  };
+  if (scenario === 'fallback') HTMLElement.prototype.requestFullscreen = undefined;
+  if (scenario === 'unsupported') window.MediaRecorder = undefined;
+  window.SpeechRecognition = class {
+    start() {
+      this.onstart();
+      this.id = setTimeout(() => this.onresult({results:[[{transcript:'spoke to a camera'}]]}),400);
+    }
+    abort() { clearTimeout(this.id); }
+  };
+  await import('../src/main.tsx');
+  const status = document.createElement('output');
+  document.body.append(status);
+  setInterval(() => {
+    const clip = document.querySelector('dialog video');
+    status.textContent = 'Tracks: ' + (stream?.getTracks().map(t => t.readyState).join(', ') || 'none')
+      + (clip ? ' · Review: ' + clip.videoWidth + '×' + clip.videoHeight + ' · ' + clip.currentTime.toFixed(2) + ' s' : '');
+  },100);
+</script>
+</html>
